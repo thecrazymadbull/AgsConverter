@@ -1,19 +1,7 @@
 name: Build AGS Converter
-
-# Builds AgsConverter.exe whenever the files in the "ags" folder change,
-# and puts it on its own Releases entry (it does not touch the other downloads).
-
-on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'ags/**'
-      - '.github/workflows/ags.yml'
-  workflow_dispatch: {}
-
+on: [push, workflow_dispatch]
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: windows-latest
@@ -26,28 +14,27 @@ jobs:
       - name: Build AgsConverter.exe
         shell: pwsh
         run: |
+          $src = Get-ChildItem -Recurse -Filter AgsConverter.cs | Select-Object -First 1
+          if (-not $src) { "AgsConverter.cs was not found in the repository" | Tee-Object -FilePath build.log; exit 1 }
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe /optimize+ /out:AgsConverter.exe `
-            /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
-            ags\AgsConverter.cs 2>&1 | Tee-Object -FilePath build.log
+          & $csc /nologo /target:winexe /optimize+ /out:AgsConverter.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $src.FullName 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Item AgsConverter.exe | Format-List Name, Length
 
       - name: Show what went wrong
         if: failure()
         shell: pwsh
         run: |
           $errs = (Get-Content build.log -ErrorAction SilentlyContinue | Select-Object -First 40) -join "`n"
-          "### AGS build errors`n`n``````n$errs`n``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "### AGS build errors`n`n$errs" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Put it on the Releases page
         shell: pwsh
         run: |
-          $notes = "AgsConverter.exe turns the game's mov.dat (or single .ani files) into playable .avi videos. Double-click it, choose mov.dat, press Convert."
+          $notes = "AgsConverter.exe turns the game's mov.dat into playable .avi videos. Double-click it, choose mov.dat, press Convert."
           gh release view ags-converter *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit ags-converter --notes $notes --latest=false
+            gh release edit ags-converter --notes $notes
           } else {
-            gh release create ags-converter --target $env:GITHUB_SHA --title "AGS Animation Converter" --notes $notes --latest=false
+            gh release create ags-converter --target $env:GITHUB_SHA --title "AGS Animation Converter" --notes $notes
           }
           gh release upload ags-converter AgsConverter.exe --clobber
